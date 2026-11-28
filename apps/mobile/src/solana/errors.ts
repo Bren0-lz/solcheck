@@ -4,6 +4,15 @@ export function formatWalletOrRpcError(err: unknown, lang: AppLang): string {
   const raw = err instanceof Error ? err.message : String(err ?? "");
   const lower = raw.toLowerCase();
 
+  if (raw.startsWith("WALLET_MISMATCH:")) {
+    const [, actual = "", expected = ""] = raw.split(":");
+    const shortActual = `${actual.slice(0, 4)}...${actual.slice(-4)}`;
+    const shortExpected = `${expected.slice(0, 4)}...${expected.slice(-4)}`;
+    return lang === "pt"
+      ? `A conta ativa no Phantom (${shortActual}) é diferente da carteira escaneada (${shortExpected}). Selecione ${shortExpected} no Phantom (em modo Devnet) e tente novamente.`
+      : `Active Phantom account (${shortActual}) differs from scanned wallet (${shortExpected}). Switch to ${shortExpected} in Phantom (Devnet mode) and retry.`;
+  }
+
   // 1. User rejected / dismissed MWA prompt in Phantom or Seeker
   if (
     lower.includes("cancel") ||

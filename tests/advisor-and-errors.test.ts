@@ -79,6 +79,14 @@ test("formatWalletOrRpcError translates MWA cancellations and Anchor errors in E
     "pt"
   );
   assert.match(rateErrPt, /429/);
+
+  const mismatchPt = formatWalletOrRpcError(
+    new Error(
+      "WALLET_MISMATCH:11111111111111111111111111111111:8TKsaw8oz9J9oJqugDpJb8rYCNLLrudFgCo6EyYorsXw"
+    ),
+    "pt"
+  );
+  assert.match(mismatchPt, /8TKs\.\.\.rsXw/);
 });
 
 test("generateWalletDiagnosis produces accurate EN and PT-BR voice scripts without inventing metrics", async () => {

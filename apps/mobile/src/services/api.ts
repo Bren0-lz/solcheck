@@ -7,6 +7,7 @@ import {
   ReclaimLogRequest,
   ScanRequest,
   ScanResponse,
+  SolanaCluster,
 } from "../types/api";
 
 function getApiBaseUrl(): string {
@@ -53,6 +54,26 @@ export const solcheckApi = {
 
   getVoiceBriefing(payload: BriefingRequest): Promise<BriefingResponse> {
     return requestJson<BriefingResponse>("/api/briefing", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getLatestBlockhash(cluster: SolanaCluster = "devnet"): Promise<{
+    blockhash: string;
+    lastValidBlockHeight: number;
+    minContextSlot: number;
+  }> {
+    return requestJson(`/api/tx?cluster=${encodeURIComponent(cluster)}`);
+  },
+
+  broadcastSignedTransaction(payload: {
+    signedTxBase64: string;
+    blockhash: string;
+    lastValidBlockHeight: number;
+    cluster?: SolanaCluster;
+  }): Promise<{ signature: string; explorerUrl: string }> {
+    return requestJson("/api/tx", {
       method: "POST",
       body: JSON.stringify(payload),
     });

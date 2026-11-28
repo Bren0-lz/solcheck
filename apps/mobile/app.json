@@ -16,7 +16,7 @@
     },
     "android": {
       "package": "com.breno.solcheck",
-      "versionCode": 2,
+      "versionCode": 3,
       "permissions": ["INTERNET"],
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
