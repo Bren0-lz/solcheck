@@ -144,14 +144,12 @@ export default function VaultScreen() {
       let closed = 0;
       let lamports = 0;
 
-      const { signature } = await signAndSendMobileTransaction(
-        async (signer) => {
-          const built = buildReclaimOnlyTransaction(signer, selectedAccounts);
-          closed = built.closedCount;
-          lamports = built.reclaimedLamports;
-          return built.transaction;
-        }
-      );
+      const { signature } = await signAndSendMobileTransaction((signer) => {
+        const built = buildReclaimOnlyTransaction(signer, selectedAccounts);
+        closed = built.closedCount;
+        lamports = built.reclaimedLamports;
+        return built.transaction;
+      }, walletAddress);
 
       await finalizeTx({
         signature,
@@ -176,20 +174,18 @@ export default function VaultScreen() {
       let closed = 0;
       let reclaimedLamports = 0;
 
-      const { signature } = await signAndSendMobileTransaction(
-        async (signer) => {
-          const built = buildAtomicReclaimAndVaultTransaction({
-            ownerPubkey: signer,
-            accounts: selectedAccounts,
-            vaultInitialized: scanData!.vault.initialized,
-            defaultGoalName: "SOL Reserve",
-            defaultTargetSol: 1.0,
-          });
-          closed = built.closedCount;
-          reclaimedLamports = built.reclaimedLamports;
-          return built.transaction;
-        }
-      );
+      const { signature } = await signAndSendMobileTransaction((signer) => {
+        const built = buildAtomicReclaimAndVaultTransaction({
+          ownerPubkey: signer,
+          accounts: selectedAccounts,
+          vaultInitialized: scanData!.vault.initialized,
+          defaultGoalName: "SOL Reserve",
+          defaultTargetSol: 1.0,
+        });
+        closed = built.closedCount;
+        reclaimedLamports = built.reclaimedLamports;
+        return built.transaction;
+      }, walletAddress);
 
       await finalizeTx({
         signature,
@@ -212,12 +208,10 @@ export default function VaultScreen() {
 
     try {
       const targetLamports = BigInt(Math.round(targetSol * LAMPORTS_PER_SOL));
-      const { signature } = await signAndSendMobileTransaction(
-        async (signer) => {
-          const ix = buildInitializeVaultIx(signer, goalName, targetLamports);
-          return new Transaction().add(ix);
-        }
-      );
+      const { signature } = await signAndSendMobileTransaction((signer) => {
+        const ix = buildInitializeVaultIx(signer, goalName, targetLamports);
+        return new Transaction().add(ix);
+      }, walletAddress);
 
       setLastTxSig(signature);
       await refreshScan();
@@ -236,12 +230,10 @@ export default function VaultScreen() {
 
     try {
       const targetLamports = BigInt(Math.round(targetSol * LAMPORTS_PER_SOL));
-      const { signature } = await signAndSendMobileTransaction(
-        async (signer) => {
-          const ix = buildUpdateGoalIx(signer, goalName, targetLamports);
-          return new Transaction().add(ix);
-        }
-      );
+      const { signature } = await signAndSendMobileTransaction((signer) => {
+        const ix = buildUpdateGoalIx(signer, goalName, targetLamports);
+        return new Transaction().add(ix);
+      }, walletAddress);
 
       setLastTxSig(signature);
       await refreshScan();
@@ -260,12 +252,10 @@ export default function VaultScreen() {
 
     try {
       const lamports = BigInt(Math.round(solAmount * LAMPORTS_PER_SOL));
-      const { signature } = await signAndSendMobileTransaction(
-        async (signer) => {
-          const ix = buildDepositIx(signer, lamports, false);
-          return new Transaction().add(ix);
-        }
-      );
+      const { signature } = await signAndSendMobileTransaction((signer) => {
+        const ix = buildDepositIx(signer, lamports, false);
+        return new Transaction().add(ix);
+      }, walletAddress);
 
       await finalizeTx({
         signature,
@@ -288,12 +278,10 @@ export default function VaultScreen() {
 
     try {
       const lamports = BigInt(Math.round(solAmount * LAMPORTS_PER_SOL));
-      const { signature } = await signAndSendMobileTransaction(
-        async (signer) => {
-          const ix = buildWithdrawIx(signer, lamports);
-          return new Transaction().add(ix);
-        }
-      );
+      const { signature } = await signAndSendMobileTransaction((signer) => {
+        const ix = buildWithdrawIx(signer, lamports);
+        return new Transaction().add(ix);
+      }, walletAddress);
 
       await finalizeTx({
         signature,
