@@ -4,9 +4,67 @@ import { Tabs } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as SystemUI from "expo-system-ui";
 import { Activity, Clock, Sparkles, Vault } from "lucide-react-native";
-import React, { useEffect } from "react";
+import React, { Component, useEffect } from "react";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { AppProvider, useSolCheck } from "../src/context/AppContext";
 import { COLORS } from "../src/theme";
+
+class RootErrorBoundary extends Component<
+  { children: React.ReactNode },
+  { error: Error | null }
+> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <View style={ebStyles.container}>
+          <Text style={ebStyles.title}>SolCheck Diagnostic</Text>
+          <ScrollView style={ebStyles.box}>
+            <Text style={ebStyles.msg}>{this.state.error.message}</Text>
+            <Text style={ebStyles.stack}>{this.state.error.stack}</Text>
+          </ScrollView>
+        </View>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+const ebStyles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: COLORS.bgPrimary,
+    padding: 24,
+    paddingTop: 64,
+    gap: 12,
+  },
+  title: {
+    color: COLORS.red,
+    fontSize: 18,
+    fontWeight: "800",
+  },
+  box: {
+    flex: 1,
+    backgroundColor: COLORS.bgCard,
+    borderRadius: 12,
+    padding: 14,
+  },
+  msg: {
+    color: COLORS.textPrimary,
+    fontSize: 14,
+    fontWeight: "700",
+    marginBottom: 10,
+  },
+  stack: {
+    color: COLORS.textMuted,
+    fontSize: 11,
+  },
+});
 
 function SolCheckTabs() {
   const { t } = useSolCheck();
@@ -73,9 +131,11 @@ function SolCheckTabs() {
 
 export default function RootLayout() {
   return (
-    <AppProvider>
-      <StatusBar style="light" backgroundColor={COLORS.bgPrimary} />
-      <SolCheckTabs />
-    </AppProvider>
+    <RootErrorBoundary>
+      <AppProvider>
+        <StatusBar style="light" backgroundColor={COLORS.bgPrimary} />
+        <SolCheckTabs />
+      </AppProvider>
+    </RootErrorBoundary>
   );
 }
