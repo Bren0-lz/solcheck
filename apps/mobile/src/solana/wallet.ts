@@ -1,8 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import {
-  transact,
-  Web3MobileWallet,
-} from "@solana-mobile/mobile-wallet-adapter-protocol-web3js";
+import type { Web3MobileWallet } from "@solana-mobile/mobile-wallet-adapter-protocol-web3js";
 import { Cluster, Connection, PublicKey, Transaction } from "@solana/web3.js";
 import { Buffer } from "buffer";
 
@@ -14,6 +11,13 @@ export const APP_IDENTITY = {
   uri: "https://solcheck-mu.vercel.app",
   icon: "favicon.ico",
 };
+
+function getMwaTransact(): typeof import("@solana-mobile/mobile-wallet-adapter-protocol-web3js").transact {
+  // Lazy require ensures native TurboModule lookup only runs when user initiates an MWA action
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const mod = require("@solana-mobile/mobile-wallet-adapter-protocol-web3js") as typeof import("@solana-mobile/mobile-wallet-adapter-protocol-web3js");
+  return mod.transact;
+}
 
 export function getMobileCluster(): Cluster {
   const raw = process.env.EXPO_PUBLIC_SOLANA_CLUSTER?.trim();
@@ -97,6 +101,7 @@ export async function connectMobileWallet(): Promise<{
   publicKey: PublicKey;
   address: string;
 }> {
+  const transact = getMwaTransact();
   return transact(async (wallet: Web3MobileWallet) => {
     const { publicKey } = await authorizeSession(wallet);
     return {
@@ -115,6 +120,7 @@ export async function disconnectMobileWallet(): Promise<void> {
 
   if (cachedToken) {
     try {
+      const transact = getMwaTransact();
       await transact(async (wallet: Web3MobileWallet) => {
         await wallet.deauthorize({ auth_token: cachedToken });
       });
@@ -128,6 +134,7 @@ export async function signAndSendMobileTransaction(
   buildTx: (signer: PublicKey, connection: Connection) => Promise<Transaction>
 ): Promise<{ signature: string; signerAddress: string }> {
   const connection = getMobileConnection();
+  const transact = getMwaTransact();
 
   const { signature, signerAddress } = await transact(
     async (wallet: Web3MobileWallet) => {
@@ -154,7 +161,6 @@ export async function signAndSendMobileTransaction(
     }
   );
 
-  // Best-effort confirmation on RPC so subsequent scan sees updated state immediately
   try {
     const latest = await connection.getLatestBlockhash("confirmed");
     await connection.confirmTransaction(
