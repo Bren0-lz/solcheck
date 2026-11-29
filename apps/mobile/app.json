@@ -2,7 +2,7 @@
   "expo": {
     "name": "SolCheck",
     "slug": "solcheck",
-    "version": "1.0.0",
+    "version": "1.0.3",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "solcheck",
@@ -16,7 +16,7 @@
     },
     "android": {
       "package": "com.breno.solcheck",
-      "versionCode": 3,
+      "versionCode": 4,
       "permissions": ["INTERNET"],
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",

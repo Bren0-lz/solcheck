@@ -36,6 +36,7 @@ export default function VaultScreen() {
   const {
     lang,
     t,
+    setLang,
     walletAddress,
     isWatchOnly,
     connect,
@@ -316,6 +317,38 @@ export default function VaultScreen() {
           />
         }
       >
+        <View style={styles.topHeaderRow}>
+          <Text style={styles.screenTitle}>{t.tabs.vault}</Text>
+          <View style={styles.langToggle}>
+            <TouchableOpacity
+              style={[styles.langBtn, lang === "en" && styles.langBtnActive]}
+              onPress={() => setLang("en")}
+            >
+              <Text
+                style={[
+                  styles.langText,
+                  lang === "en" && styles.langTextActive,
+                ]}
+              >
+                EN
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.langBtn, lang === "pt" && styles.langBtnActive]}
+              onPress={() => setLang("pt")}
+            >
+              <Text
+                style={[
+                  styles.langText,
+                  lang === "pt" && styles.langTextActive,
+                ]}
+              >
+                PT
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
         {isWatchOnly && (
           <View style={styles.watchBanner}>
             <Text style={styles.watchBannerText}>{t.watchOnlySignHint}</Text>
@@ -629,5 +662,41 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "600",
     textDecorationLine: "underline",
+  },
+  topHeaderRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 10,
+  },
+  screenTitle: {
+    fontSize: 22,
+    fontWeight: "800",
+    color: COLORS.textPrimary,
+    flex: 1,
+  },
+  langToggle: {
+    flexDirection: "row",
+    backgroundColor: COLORS.bgCard,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+    padding: 2,
+  },
+  langBtn: {
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 6,
+  },
+  langBtnActive: {
+    backgroundColor: COLORS.bgPrimary,
+  },
+  langText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: COLORS.textMuted,
+  },
+  langTextActive: {
+    color: COLORS.solanaGreen,
   },
 });
