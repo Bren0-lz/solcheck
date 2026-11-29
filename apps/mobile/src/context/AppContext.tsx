@@ -67,8 +67,27 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
+function buildLocalFallbackScript(scan: ScanResponse, targetLang: AppLang): string {
+  const emptyCount = scan.emptyAccounts.length;
+  const reclaimSol = scan.totalReclaimableSol.toFixed(4);
+  const balSol = scan.solBalance.toFixed(3);
+
+  if (targetLang === "pt") {
+    return emptyCount > 0
+      ? `Olá! Aqui é o SolCheck. Sua carteira Solana está com nota ${scan.healthScore} de 100 e saldo de ${balSol} SOL. Encontrei ${emptyCount} contas de tokens vazias prendendo ${reclaimSol} SOL em aluguel de rede. Na aba Cofre, você pode recuperar esse valor e guardá-lo na sua meta on-chain com uma única assinatura.`
+      : `Olá! Aqui é o SolCheck. Sua carteira Solana está limpa, com nota ${scan.healthScore} de 100 e saldo de ${balSol} SOL, sem nenhuma conta vazia prendendo taxas de aluguel.`;
+  }
+
+  return emptyCount > 0
+    ? `Hi, this is SolCheck. Your Solana wallet scored ${scan.healthScore} out of 100 with a balance of ${balSol} SOL. You have ${emptyCount} empty token accounts locking ${reclaimSol} SOL in network rent. Head to the Vault tab to reclaim and route that SOL in one signature.`
+    : `Hi, this is SolCheck. Your Solana wallet is clean, scoring ${scan.healthScore} out of 100 with ${balSol} SOL and zero empty token accounts locking rent.`;
+}
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = useState<AppLang>("en");
+  const langRef = useRef<AppLang>("en");
+  const analysisReqIdRef = useRef(0);
+
   const [walletAddress, setWalletAddress] = useState<string | null>(null);
   const [isWatchOnly, setIsWatchOnly] = useState(false);
   const [connecting, setConnecting] = useState(false);
@@ -128,9 +147,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       userQuestion?: string;
     }) => {
       const targetScan = opts?.scanOverride ?? scanData;
-      const targetLang = opts?.langOverride ?? lang;
+      const targetLang = opts?.langOverride ?? langRef.current;
       if (!targetScan) return;
 
+      const reqId = ++analysisReqIdRef.current;
       setIsAnalyzing(true);
       try {
         const res = await solcheckApi.analyzeWallet({
@@ -140,16 +160,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           forceRefreshFirecrawl: opts?.forceRefreshFirecrawl,
           userQuestion: opts?.userQuestion,
         });
-        setAnalysis(res);
+        if (reqId === analysisReqIdRef.current && targetLang === langRef.current) {
+          setAnalysis(res);
+        }
       } catch (err) {
-        setLastError(
-          err instanceof Error ? err.message : "AI analysis request failed."
-        );
+        if (reqId === analysisReqIdRef.current) {
+          setLastError(
+            err instanceof Error ? err.message : "AI analysis request failed."
+          );
+        }
       } finally {
-        setIsAnalyzing(false);
+        if (reqId === analysisReqIdRef.current) {
+          setIsAnalyzing(false);
+        }
       }
     },
-    [scanData, lang]
+    [scanData]
   );
 
   const refreshHistory = useCallback(
@@ -185,7 +211,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         });
         setScanData(scanned);
 
-        void refreshAnalysis({ scanOverride: scanned, langOverride: lang });
+        void refreshAnalysis({
+          scanOverride: scanned,
+          langOverride: langRef.current,
+        });
         void refreshHistory(addr);
 
         return scanned;
@@ -198,7 +227,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setIsScanning(false);
       }
     },
-    [walletAddress, lang, refreshAnalysis, refreshHistory]
+    [walletAddress, refreshAnalysis, refreshHistory]
   );
 
   useEffect(() => {
@@ -206,7 +235,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     (async () => {
       const savedLang = await AsyncStorage.getItem(STORAGE_LANG_KEY);
       const initialLang: AppLang = savedLang === "pt" ? "pt" : "en";
-      if (mounted) setLangState(initialLang);
+      if (mounted) {
+        langRef.current = initialLang;
+        setLangState(initialLang);
+      }
 
       const savedWallet = await getRestoredWalletAddress();
       if (mounted && savedWallet) {
@@ -222,14 +254,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           });
           if (!mounted) return;
           setScanData(scanned);
+          const reqId = ++analysisReqIdRef.current;
           void solcheckApi
             .analyzeWallet({
               walletAddress: savedWallet,
-              lang: initialLang,
+              lang: langRef.current,
               scanData: scanned,
             })
             .then((res) => {
-              if (mounted) setAnalysis(res);
+              if (
+                mounted &&
+                reqId === analysisReqIdRef.current &&
+                res.lang === langRef.current
+              ) {
+                setAnalysis(res);
+              }
             })
             .catch(() => {});
           void solcheckApi
@@ -257,15 +296,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const setLang = useCallback(
     async (next: AppLang) => {
-      if (next === lang) return;
-      await stopVoiceBriefing();
+      if (next === langRef.current) return;
+      langRef.current = next;
       setLangState(next);
-      await AsyncStorage.setItem(STORAGE_LANG_KEY, next);
+      setAnalysis((prev) => (prev && prev.lang !== next ? null : prev));
+      await stopVoiceBriefing();
+      await AsyncStorage.setItem(STORAGE_LANG_KEY, next).catch(() => {});
       if (scanData) {
         await refreshAnalysis({ scanOverride: scanData, langOverride: next });
       }
     },
-    [lang, scanData, refreshAnalysis, stopVoiceBriefing]
+    [scanData, refreshAnalysis, stopVoiceBriefing]
   );
 
   const connect = useCallback(async () => {
@@ -277,11 +318,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setWalletAddress(address);
       await refreshScan(address);
     } catch (err) {
-      setLastError(formatWalletOrRpcError(err, lang));
+      setLastError(formatWalletOrRpcError(err, langRef.current));
     } finally {
       setConnecting(false);
     }
-  }, [lang, refreshScan]);
+  }, [refreshScan]);
 
   const watchWallet = useCallback(
     async (customAddress?: string) => {
@@ -298,13 +339,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         await refreshScan(valid);
       } catch {
         setLastError(
-          lang === "pt"
+          langRef.current === "pt"
             ? "Endereço Solana Base58 inválido."
             : "Invalid Solana Base58 wallet address."
         );
       }
     },
-    [lang, refreshScan]
+    [refreshScan]
   );
 
   const disconnect = useCallback(async () => {
@@ -326,18 +367,44 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    const script = analysis?.voiceScript;
-    if (!script) return;
+    if (!scanData) return;
 
+    const activeLang = langRef.current;
     setIsLoadingAudio(true);
     setLastError(null);
+
+    let script =
+      analysis && analysis.lang === activeLang ? analysis.voiceScript : "";
+
+    if (!script) {
+      try {
+        const fresh = await solcheckApi.analyzeWallet({
+          walletAddress: scanData.walletAddress,
+          lang: activeLang,
+          scanData,
+        });
+        if (langRef.current === activeLang) {
+          setAnalysis(fresh);
+        }
+        script = fresh.voiceScript;
+      } catch {
+        script = buildLocalFallbackScript(scanData, activeLang);
+      }
+    }
+
+    if (!script) {
+      script = buildLocalFallbackScript(scanData, activeLang);
+    }
+
     try {
       const briefing = await solcheckApi.getVoiceBriefing({
         text: script,
-        lang,
+        lang: activeLang,
       });
 
-      const fileUri = `${FileSystem.cacheDirectory}solcheck-briefing-${lang}.mp3`;
+      const baseDir =
+        FileSystem.cacheDirectory || FileSystem.documentDirectory || "";
+      const fileUri = `${baseDir}solcheck-briefing-${activeLang}-${Date.now()}.mp3`;
       await FileSystem.writeAsStringAsync(fileUri, briefing.audioBase64, {
         encoding: FileSystem.EncodingType.Base64,
       });
@@ -346,6 +413,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         playsInSilentModeIOS: true,
         staysActiveInBackground: false,
         shouldDuckAndroid: true,
+        playThroughEarpieceAndroid: false,
       });
 
       await stopVoiceBriefing();
@@ -362,6 +430,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (status.isLoaded && status.didJustFinish) {
           setIsPlayingAudio(false);
           sound.unloadAsync().catch(() => {});
+          FileSystem.deleteAsync(fileUri, { idempotent: true }).catch(() => {});
           soundRef.current = null;
         }
       });
@@ -370,8 +439,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await stopVoiceBriefing();
       setVoiceMode("device");
       setIsPlayingAudio(true);
+
+      let selectedVoiceIdentifier: string | undefined;
+      try {
+        const voices = await Speech.getAvailableVoicesAsync();
+        const targetPrefix = activeLang === "pt" ? "pt" : "en";
+        const preferred =
+          voices.find((v) =>
+            v.language?.toLowerCase().startsWith(
+              activeLang === "pt" ? "pt-br" : "en-us"
+            )
+          ) ||
+          voices.find((v) =>
+            v.language?.toLowerCase().startsWith(targetPrefix)
+          );
+        selectedVoiceIdentifier = preferred?.identifier;
+      } catch {
+        // Use language code directly if voice enumeration is unavailable
+      }
+
       Speech.speak(script, {
-        language: lang === "pt" ? "pt-BR" : "en-US",
+        language: activeLang === "pt" ? "pt-BR" : "en-US",
+        ...(selectedVoiceIdentifier ? { voice: selectedVoiceIdentifier } : {}),
         rate: 0.98,
         onDone: () => setIsPlayingAudio(false),
         onStopped: () => setIsPlayingAudio(false),
@@ -380,7 +469,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setIsLoadingAudio(false);
     }
-  }, [analysis?.voiceScript, isPlayingAudio, lang, stopVoiceBriefing]);
+  }, [analysis, isPlayingAudio, scanData, stopVoiceBriefing]);
 
   return (
     <AppContext.Provider

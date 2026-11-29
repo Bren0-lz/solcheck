@@ -87,6 +87,18 @@ test("formatWalletOrRpcError translates MWA cancellations and Anchor errors in E
     "pt"
   );
   assert.match(mismatchPt, /8TKs\.\.\.rsXw/);
+
+  const fallbackPt = formatWalletOrRpcError(
+    new Error("Simulation failed: custom program error: 0x65"),
+    "pt"
+  );
+  assert.match(fallbackPt, /beta\.solpg\.io/);
+
+  const sessionPt = formatWalletOrRpcError(
+    new Error("ERROR_SESSION_CLOSED: The wallet session dropped unexpectedly"),
+    "pt"
+  );
+  assert.match(sessionPt, /sessão com o Phantom foi encerrada/i);
 });
 
 test("generateWalletDiagnosis produces accurate EN and PT-BR voice scripts without inventing metrics", async () => {

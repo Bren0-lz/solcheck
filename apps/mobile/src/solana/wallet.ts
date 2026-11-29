@@ -1,6 +1,13 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { Web3MobileWallet } from "@solana-mobile/mobile-wallet-adapter-protocol-web3js";
-import { Cluster, Connection, PublicKey, Transaction } from "@solana/web3.js";
+import {
+  Cluster,
+  Connection,
+  PublicKey,
+  Transaction,
+  TransactionMessage,
+  VersionedTransaction,
+} from "@solana/web3.js";
 import { Buffer } from "buffer";
 import { solcheckApi } from "../services/api";
 
@@ -10,6 +17,7 @@ const STORAGE_WALLET_ADDRESS_KEY = "@solcheck/wallet_address";
 export const APP_IDENTITY = {
   name: "SolCheck",
   uri: "https://solcheck-mu.vercel.app",
+  icon: "icon.png",
 };
 
 function getMwaTransact(): typeof import("@solana-mobile/mobile-wallet-adapter-protocol-web3js").transact {
@@ -24,6 +32,13 @@ export function getMobileCluster(): Cluster {
     return raw;
   }
   return "devnet";
+}
+
+function getMwaChain(): "solana:mainnet" | "solana:testnet" | "solana:devnet" {
+  const cluster = getMobileCluster();
+  if (cluster === "mainnet-beta") return "solana:mainnet";
+  if (cluster === "testnet") return "solana:testnet";
+  return "solana:devnet";
 }
 
 export function getMobileRpcUrl(): string {
@@ -54,38 +69,30 @@ export async function getRestoredWalletAddress(): Promise<string | null> {
   }
 }
 
-async function authorizeInsideTransact(
-  wallet: Web3MobileWallet,
-  cachedToken: string | null
-): Promise<{ publicKey: PublicKey; authToken: string }> {
-  const cluster = getMobileCluster();
-  const chain =
-    cluster === "mainnet-beta"
-      ? "solana:mainnet"
-      : cluster === "testnet"
-        ? "solana:testnet"
-        : "solana:devnet";
+function isStaleAuthError(err: unknown): boolean {
+  const code = (err as { code?: unknown })?.code;
+  const msg = err instanceof Error ? err.message.toLowerCase() : "";
+  return (
+    code === -1 ||
+    code === "ERROR_SESSION_CLOSED" ||
+    msg.includes("authorization failed") ||
+    msg.includes("auth_token") ||
+    msg.includes("reauthorize") ||
+    msg.includes("session dropped") ||
+    msg.includes("session_closed")
+  );
+}
 
-  let authResult;
-  if (cachedToken) {
-    try {
-      authResult = await wallet.authorize({
-        chain,
-        identity: APP_IDENTITY,
-        auth_token: cachedToken,
-      });
-    } catch {
-      authResult = await wallet.authorize({
-        chain,
-        identity: APP_IDENTITY,
-      });
-    }
-  } else {
-    authResult = await wallet.authorize({
-      chain,
-      identity: APP_IDENTITY,
-    });
-  }
+async function authorizeOnce(
+  wallet: Web3MobileWallet,
+  tokenToUse: string | null
+): Promise<{ publicKey: PublicKey; authToken: string }> {
+  const chain = getMwaChain();
+  const authResult = await wallet.authorize({
+    chain,
+    identity: APP_IDENTITY,
+    ...(tokenToUse ? { auth_token: tokenToUse } : {}),
+  });
 
   const firstAccount = authResult.accounts[0];
   if (!firstAccount) {
@@ -102,26 +109,40 @@ export async function connectMobileWallet(): Promise<{
   publicKey: PublicKey;
   address: string;
 }> {
-  // Read storage BEFORE launching MWA foreground Activity
   const cachedToken = await AsyncStorage.getItem(STORAGE_AUTH_TOKEN_KEY).catch(
     () => null
   );
   const transact = getMwaTransact();
 
-  const { publicKey, authToken } = await transact(
-    async (wallet: Web3MobileWallet) => {
-      return authorizeInsideTransact(wallet, cachedToken);
+  let result: { publicKey: PublicKey; authToken: string };
+  if (cachedToken) {
+    try {
+      result = await transact(async (wallet: Web3MobileWallet) =>
+        authorizeOnce(wallet, cachedToken)
+      );
+    } catch (err) {
+      if (isStaleAuthError(err)) {
+        await AsyncStorage.removeItem(STORAGE_AUTH_TOKEN_KEY).catch(() => {});
+        result = await transact(async (wallet: Web3MobileWallet) =>
+          authorizeOnce(wallet, null)
+        );
+      } else {
+        throw err;
+      }
     }
-  );
+  } else {
+    result = await transact(async (wallet: Web3MobileWallet) =>
+      authorizeOnce(wallet, null)
+    );
+  }
 
-  const address = publicKey.toBase58();
-  // Persist AFTER returning to SolCheck foreground
+  const address = result.publicKey.toBase58();
   await AsyncStorage.multiSet([
-    [STORAGE_AUTH_TOKEN_KEY, authToken],
+    [STORAGE_AUTH_TOKEN_KEY, result.authToken],
     [STORAGE_WALLET_ADDRESS_KEY, address],
   ]).catch(() => {});
 
-  return { publicKey, address };
+  return { publicKey: result.publicKey, address };
 }
 
 export async function disconnectMobileWallet(): Promise<void> {
@@ -152,9 +173,7 @@ export async function signAndSendMobileTransaction(
   const cluster =
     getMobileCluster() === "mainnet-beta" ? "mainnet-beta" : "devnet";
 
-  // CRITICAL MWA RULE: Fetch blockhash & AsyncStorage BEFORE opening `transact(...)`!
-  // Making HTTP or AsyncStorage calls INSIDE `transact` while SolCheck is backgrounded
-  // behind Phantom suspends JS network I/O on Android and leaves Phantom spinning forever.
+  // Pre-fetch cached token & blockhash BEFORE launching Phantom foreground Activity
   const [cachedToken, blockhashInfo] = await Promise.all([
     AsyncStorage.getItem(STORAGE_AUTH_TOKEN_KEY).catch(() => null),
     solcheckApi.getLatestBlockhash(cluster).catch(async () => {
@@ -169,13 +188,17 @@ export async function signAndSendMobileTransaction(
   ]);
 
   const transact = getMwaTransact();
+  let reachedSigningStep = false;
 
-  const { signedTxBytes, signerAddress, authToken } = await transact(
-    async (wallet: Web3MobileWallet) => {
-      const { publicKey, authToken: nextToken } = await authorizeInsideTransact(
-        wallet,
-        cachedToken
-      );
+  async function runSigningSession(tokenToUse: string | null): Promise<{
+    signature?: string;
+    signedTxBytes?: Uint8Array;
+    signerAddress: string;
+    authToken: string;
+  }> {
+    return transact(async (wallet: Web3MobileWallet) => {
+      const { publicKey, authToken } = await authorizeOnce(wallet, tokenToUse);
+      reachedSigningStep = true;
 
       const authorizedAddress = publicKey.toBase58();
       if (expectedSigner && authorizedAddress !== expectedSigner) {
@@ -184,70 +207,106 @@ export async function signAndSendMobileTransaction(
         );
       }
 
-      const tx = buildTx(publicKey);
-      tx.feePayer = publicKey;
-      tx.recentBlockhash = blockhashInfo.blockhash;
+      const legacyTx = buildTx(publicKey);
+      const v0Message = new TransactionMessage({
+        payerKey: publicKey,
+        recentBlockhash: blockhashInfo.blockhash,
+        instructions: legacyTx.instructions,
+      }).compileToV0Message();
+      const versionedTx = new VersionedTransaction(v0Message);
 
-      // Use signTransactions (offline cryptographic signing inside Phantom) rather than
-      // signAndSendTransactions so Phantom never stalls on its internal Devnet RPC.
-      const signedTransactions = await wallet.signTransactions({
-        transactions: [tx],
-      });
-
-      const signedTx = signedTransactions[0];
-      if (!signedTx) {
-        throw new Error("Wallet did not return a signed transaction.");
+      try {
+        // MWA 2.0 Mandatory Method: Phantom signs & broadcasts natively on active network
+        const signatures = await wallet.signAndSendTransactions({
+          transactions: [versionedTx],
+          ...(blockhashInfo.minContextSlot > 0
+            ? { minContextSlot: blockhashInfo.minContextSlot }
+            : {}),
+        });
+        const sig = signatures[0];
+        if (!sig) {
+          throw new Error("Wallet did not return a transaction signature.");
+        }
+        return {
+          signature: sig,
+          signerAddress: authorizedAddress,
+          authToken,
+        };
+      } catch (sendErr) {
+        const errCode = (sendErr as { code?: unknown })?.code;
+        const errMsg =
+          sendErr instanceof Error ? sendErr.message.toLowerCase() : "";
+        if (
+          errCode === -4 ||
+          errMsg.includes("not_submitted") ||
+          errMsg.includes("failed to send")
+        ) {
+          const signedTxs = await wallet.signTransactions({
+            transactions: [versionedTx],
+          });
+          const signed = signedTxs[0];
+          if (!signed) throw sendErr;
+          return {
+            signedTxBytes: signed.serialize(),
+            signerAddress: authorizedAddress,
+            authToken,
+          };
+        }
+        throw sendErr;
       }
+    });
+  }
 
-      return {
-        signedTxBytes: signedTx.serialize(),
-        signerAddress: authorizedAddress,
-        authToken: nextToken,
-      };
+  let sessionResult;
+  if (cachedToken) {
+    try {
+      sessionResult = await runSigningSession(cachedToken);
+    } catch (firstErr) {
+      if (!reachedSigningStep && isStaleAuthError(firstErr)) {
+        await AsyncStorage.removeItem(STORAGE_AUTH_TOKEN_KEY).catch(() => {});
+        sessionResult = await runSigningSession(null);
+      } else {
+        throw firstErr;
+      }
     }
-  );
+  } else {
+    sessionResult = await runSigningSession(null);
+  }
 
-  // Back in SolCheck foreground: persist session & broadcast via dedicated Helius RPC
+  const { signature: walletSig, signedTxBytes, signerAddress, authToken } =
+    sessionResult;
+
   await AsyncStorage.multiSet([
     [STORAGE_AUTH_TOKEN_KEY, authToken],
     [STORAGE_WALLET_ADDRESS_KEY, signerAddress],
   ]).catch(() => {});
 
-  const signedTxBase64 = Buffer.from(signedTxBytes).toString("base64");
-
-  try {
-    const { signature } = await solcheckApi.broadcastSignedTransaction({
-      signedTxBase64,
-      blockhash: blockhashInfo.blockhash,
-      lastValidBlockHeight: blockhashInfo.lastValidBlockHeight,
-      cluster,
-    });
-    return { signature, signerAddress };
-  } catch (apiErr) {
-    const msg = apiErr instanceof Error ? apiErr.message.toLowerCase() : "";
-    if (
-      msg.includes("simulation failed") ||
-      msg.includes("custom program error")
-    ) {
-      throw apiErr;
-    }
-    // Direct RPC fallback only if backend relay is unreachable
-    const connection = getMobileConnection();
-    const signature = await connection.sendRawTransaction(signedTxBytes, {
-      skipPreflight: false,
-      preflightCommitment: "confirmed",
-    });
-    await connection
+  if (walletSig) {
+    // Wait briefly for confirmation on Devnet so the subsequent refreshScan sees updated balances
+    const conn = getMobileConnection();
+    await conn
       .confirmTransaction(
         {
-          signature,
+          signature: walletSig,
           blockhash: blockhashInfo.blockhash,
           lastValidBlockHeight: blockhashInfo.lastValidBlockHeight,
         },
         "confirmed"
       )
       .catch(() => {});
-    if (!signature) throw apiErr;
-    return { signature, signerAddress };
+    return { signature: walletSig, signerAddress };
   }
+
+  if (!signedTxBytes) {
+    throw new Error("Transaction was neither sent nor signed by wallet.");
+  }
+
+  const signedTxBase64 = Buffer.from(signedTxBytes).toString("base64");
+  const { signature } = await solcheckApi.broadcastSignedTransaction({
+    signedTxBase64,
+    blockhash: blockhashInfo.blockhash,
+    lastValidBlockHeight: blockhashInfo.lastValidBlockHeight,
+    cluster,
+  });
+  return { signature, signerAddress };
 }

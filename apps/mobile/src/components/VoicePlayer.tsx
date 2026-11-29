@@ -16,6 +16,7 @@ interface VoicePlayerProps {
   stopLabel: string;
   loadingLabel: string;
   transcript: string | null;
+  canPlay?: boolean;
   isPlaying: boolean;
   isLoading: boolean;
   onTogglePlay: () => void;
@@ -28,10 +29,12 @@ export function VoicePlayer({
   stopLabel,
   loadingLabel,
   transcript,
+  canPlay = true,
   isPlaying,
   isLoading,
   onTogglePlay,
 }: VoicePlayerProps) {
+  const isDisabled = (!canPlay && !transcript) || isLoading;
   return (
     <View style={styles.card}>
       <View style={styles.headerRow}>
@@ -45,11 +48,8 @@ export function VoicePlayer({
       </View>
 
       <TouchableOpacity
-        style={[
-          styles.playButton,
-          (!transcript || isLoading) && styles.playButtonDisabled,
-        ]}
-        disabled={!transcript || isLoading}
+        style={[styles.playButton, isDisabled && styles.playButtonDisabled]}
+        disabled={isDisabled}
         onPress={onTogglePlay}
         activeOpacity={0.85}
       >

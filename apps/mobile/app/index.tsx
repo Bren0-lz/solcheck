@@ -330,9 +330,9 @@ export default function XRayScreen() {
             <TouchableOpacity
               style={[
                 styles.miniVoiceBar,
-                (!analysis?.voiceScript || isLoadingAudio) && { opacity: 0.65 },
+                isLoadingAudio && { opacity: 0.65 },
               ]}
-              disabled={!analysis?.voiceScript || isLoadingAudio}
+              disabled={isLoadingAudio}
               onPress={toggleVoiceBriefing}
               activeOpacity={0.85}
             >

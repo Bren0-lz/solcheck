@@ -17,7 +17,9 @@ import { COLORS } from "../src/theme";
 
 export default function AdvisorScreen() {
   const {
+    lang,
     t,
+    setLang,
     walletAddress,
     scanData,
     analysis,
@@ -54,7 +56,37 @@ export default function AdvisorScreen() {
           />
         }
       >
-        <Text style={styles.screenTitle}>{t.advisor.title}</Text>
+        <View style={styles.topHeaderRow}>
+          <Text style={styles.screenTitle}>{t.advisor.title}</Text>
+          <View style={styles.langToggle}>
+            <TouchableOpacity
+              style={[styles.langBtn, lang === "en" && styles.langBtnActive]}
+              onPress={() => setLang("en")}
+            >
+              <Text
+                style={[
+                  styles.langText,
+                  lang === "en" && styles.langTextActive,
+                ]}
+              >
+                EN
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.langBtn, lang === "pt" && styles.langBtnActive]}
+              onPress={() => setLang("pt")}
+            >
+              <Text
+                style={[
+                  styles.langText,
+                  lang === "pt" && styles.langTextActive,
+                ]}
+              >
+                PT
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
 
         <VoicePlayer
           title={t.advisor.voiceTitle}
@@ -66,7 +98,10 @@ export default function AdvisorScreen() {
           playLabel={t.advisor.playBtn}
           stopLabel={t.advisor.pauseBtn}
           loadingLabel={t.advisor.loadingVoice}
-          transcript={analysis?.voiceScript ?? null}
+          transcript={
+            analysis && analysis.lang === lang ? analysis.voiceScript : null
+          }
+          canPlay={Boolean(scanData)}
           isPlaying={isPlayingAudio}
           isLoading={isLoadingAudio}
           onTogglePlay={toggleVoiceBriefing}
@@ -199,10 +234,41 @@ const styles = StyleSheet.create({
     gap: 16,
     paddingBottom: 32,
   },
+  topHeaderRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 10,
+  },
   screenTitle: {
     fontSize: 22,
     fontWeight: "800",
     color: COLORS.textPrimary,
+    flex: 1,
+  },
+  langToggle: {
+    flexDirection: "row",
+    backgroundColor: COLORS.bgCard,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+    padding: 2,
+  },
+  langBtn: {
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 6,
+  },
+  langBtnActive: {
+    backgroundColor: COLORS.bgPrimary,
+  },
+  langText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: COLORS.textMuted,
+  },
+  langTextActive: {
+    color: COLORS.solanaGreen,
   },
   loadingBox: {
     flexDirection: "row",
